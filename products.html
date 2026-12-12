@@ -78,7 +78,7 @@ main{max-width:1400px;margin:auto;padding:18px}
 .pbtns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.pbtns button{font-size:14px;padding:8px 12px}
 .hint{font-size:12.5px;color:#999;margin-top:6px;line-height:1.5}
 .group{background:#faf9f7;border:1.5px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
-.ghead{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;margin-bottom:8px}
+.ghead{display:grid;grid-template-columns:1fr auto auto auto;gap:8px;align-items:center;margin-bottom:8px}
 .ghead input{font-weight:800}
 .toggle{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#555;white-space:nowrap;cursor:pointer;user-select:none}
 .toggle input{width:18px;height:18px;accent-color:var(--accent)}
@@ -204,29 +204,42 @@ main{max-width:1400px;margin:auto;padding:18px}
 
 <script>
 // 和點餐頁、櫃台頁共用同一個雲端後端。
-const API_URL = "https://script.google.com/macros/s/AKfycbw3OPfyZ46evovmkOuW9px5HYn00XqSGfdoLQiJxG-vHjnq3XzGUdGJDMPTHV8_zYtIsw/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbzeFyLdv9Stq2glCgWJDyizKpGkAKAT-szfie9bMj1lrNQBmsaDzQ8tzBnH88YglJPldA/exec";
 const MENU_CATEGORIES=["套餐","義大利麵","蛋包飯、燉飯","經典早餐系列","滿分堡系列","鬆餅堡系列","烤果醬系列","餅皮系列","豆皮蛋餅系列","手工捲餅系列","台式早餐系列","鐵板麵系列","鍋燒麵系列","沙拉&濃湯","單點系列","飲料"];
 const LEGACY_CATEGORY_MAP={"吐司":"經典早餐系列","漢堡":"滿分堡系列","蛋餅":"餅皮系列","飲料":"飲料","其他":"單點系列","特色系列":"單點系列","鍋燒麵":"鍋燒麵系列","早午餐精選":"套餐","主廚推薦":"蛋包飯、燉飯"};
 const SUBCATS={"經典早餐系列":["吐司","漢堡","湯種","乳酪","丹麥","可頌"],"餅皮系列":["蛋餅","河粉","蔥抓餅"]};
 const PRESETS={
   blank:{name:"",required:true,choices:[{name:"",price:0}]},
-  addon:{name:"加料",required:false,choices:[{name:"加蛋",price:15},{name:"加起司",price:10}]},
+  addon:{name:"加料",required:false,multi:true,choices:[{name:"加蛋",price:15},{name:"加起司",price:10}]},
   ice:{name:"冰熱",required:true,choices:[{name:"去冰",price:0},{name:"多冰",price:0},{name:"少冰",price:0},{name:"溫",price:0},{name:"熱",price:0}]},
   size:{name:"尺寸",required:true,choices:[{name:"M",price:0},{name:"L",price:5},{name:"XL",price:10}]}
 };
 
 const $=id=>document.getElementById(id);
-let products=[], adminKey=sessionStorage.getItem("mgAdminKey")||"", cat="全部", editing=null, dirty=false, busy=false;
+sessionStorage.removeItem("mgAdminKey");   // 舊版存的密碼
+// 和收銀頁同一個網站時，直接沿用收銀機的登入；手機登入的只存在這個分頁
+let products=[], token=sessionStorage.getItem("mgAdminToken")||localStorage.getItem("mgPosToken")||"", cat="全部", editing=null, dirty=false, busy=false;
+let productsVer;   // 後端的商品版本號：存檔時帶上，別台裝置先存過的話後端會擋下來，避免蓋掉別人的修改
+async function reloadProducts(){
+  const r=await api("products",{},"GET");products=normalize(r.products||[]);productsVer=r.ver;
+  if(editing)editing=products.find(p=>String(p.id)===String(editing.id))||null;   // 編輯中的商品換成最新那份
+  renderChips();renderList();
+}
 const money=n=>"NT$"+Number(n||0).toLocaleString("zh-TW");
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let toastTimer;
 function toast(s){const t=$("toast");t.textContent=s;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2800)}
 
 async function api(action,data={},method="POST"){
-  let url=API_URL,opts={method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,...data,adminKey})};
-  if(method==="GET"){const u=new URL(API_URL);Object.entries({action,...data,adminKey}).forEach(([k,v])=>u.searchParams.set(k,v));url=u.toString();opts={method:"GET"}}
+  let url=API_URL,opts={method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,...data,token})};
+  // GET 只用來讀菜單（公開資料），不帶登入資訊，避免出現在網址裡
+  if(method==="GET"){const u=new URL(API_URL);Object.entries({action,...data}).forEach(([k,v])=>u.searchParams.set(k,v));url=u.toString();opts={method:"GET"}}
   const res=await fetch(url,opts),j=await res.json();
-  if(!j.ok)throw Error(j.error||"雲端伺服器錯誤");
+  if(!j.ok){
+    const msg=j.error||"雲端伺服器錯誤";
+    if(/請重新登入/.test(msg)){token="";sessionStorage.removeItem("mgAdminToken")}
+    throw Error(msg);
+  }
   return j;
 }
 function normalize(list){
@@ -281,11 +294,18 @@ $("list").onclick=e=>{
   const s=e.target.closest("[data-sold]");if(s){toggleSold(s.dataset.sold);return}
   const b=e.target.closest("[data-id]");if(b)openEditor(products.find(p=>String(p.id)===b.dataset.id))};
 $("list").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.matches(".item"))e.target.click()});
-async function toggleSold(id){
+// 售完開關只改這一樣商品（後端 setSoldOut），不會把整份菜單蓋回去
+async function setSoldOut(ids,out,msg){
   if(busy)return toast("儲存中，請稍候");
+  busy=true;
+  try{const r=await api("setSoldOut",{ids,out});products=normalize(r.products||[]);productsVer=r.ver;renderChips();renderList();toast(msg)}
+  catch(e){toast("儲存失敗："+e.message)}
+  finally{busy=false}
+}
+function toggleSold(id){
   const p=products.find(x=>String(x.id)===String(id));if(!p)return;
-  const out=!isOut(p),next=products.map(x=>x===p?{...x,soldOutDate:out?todayTW():""}:x);
-  saveAll(next,out?`「${p.name}」今日售完，顧客點不到了`:`「${p.name}」恢復販售`);
+  const out=!isOut(p);
+  setSoldOut([p.id],out,out?`「${p.name}」今日售完，顧客點不到了`:`「${p.name}」恢復販售`);
 }
 
 // ---------------- 編輯視窗 ----------------
@@ -295,6 +315,7 @@ function groupHtml(g){
   return `<div class="group">
     <div class="ghead"><input data-gn placeholder="選項名稱，例如：加料" value="${esc(g.name||"")}">
       <label class="toggle"><input type="checkbox" data-gr ${g.required===false?"":"checked"}>必選</label>
+      <label class="toggle" title="勾選後顧客可以一次選好幾個（例如加蛋＋加起司）"><input type="checkbox" data-gm ${g.multi===true||(g.multi===undefined&&g.name==="加料")?"checked":""}>可複選</label>
       <button type="button" class="icon" data-rmg title="刪除整組">🗑</button></div>
     <div data-choices>${(g.choices||[]).map(choiceRow).join("")}</div>
     <button type="button" class="add-choice" data-addc>＋ 再加一個選項</button>
@@ -376,17 +397,23 @@ function readForm(){
     if(!gname)throw Error("有一組選項沒有名稱");
     if(!choices.length)throw Error(`「${gname}」至少要有一個選項`);
     if(choices.some(c=>!Number.isFinite(c.price)))throw Error("加價請填數字");
-    return {name:gname,required:g.querySelector("[data-gr]").checked,choices};
+    return {name:gname,required:g.querySelector("[data-gr]").checked,multi:g.querySelector("[data-gm]").checked,choices};
   }).filter(Boolean);
   return {name,price,category,emoji:$("fEmoji").value.trim()||"🍽️",desc:$("fDesc").value.trim(),image:driveToImg($("fImage").value),soldOutDate:$("fOut").checked?todayTW():"",options};
 }
 async function saveAll(next,msg){
   busy=true;$("saveBtn").disabled=true;$("delBtn").disabled=true;
   try{
-    await api("saveProducts",{products:next});
-    try{const r=await api("products",{},"GET");products=normalize(r.products||next)}catch(_){products=next}
+    const r=await api("saveProducts",{products:next,baseVer:productsVer});
+    products=normalize(r.products||next);productsVer=r.ver;
     renderChips();renderList();closeEditor(true);toast(msg);
-  }catch(e){toast("儲存失敗："+e.message)}
+  }catch(e){
+    if(/其他裝置/.test(e.message)){
+      // 別台裝置先存過：載入最新資料，編輯視窗裡打的內容還在，確認後再按一次儲存就好
+      try{await reloadProducts()}catch(_){}
+      toast("別台裝置剛改過商品，已載入最新資料，請確認後再按一次儲存");
+    }else toast("儲存失敗："+e.message);
+  }
   finally{busy=false;$("saveBtn").disabled=false;$("delBtn").disabled=false}
 }
 $("saveBtn").onclick=()=>{
@@ -482,7 +509,7 @@ function bApplyOne(p){
     const g=$("boG").value.trim(),c=$("boC").value.trim(),pr=Number($("boP").value||0);
     if(!g||!c)throw Error("請填選項群組和選項名稱");if(!Number.isFinite(pr))throw Error("加價請填數字");
     const opts=JSON.parse(JSON.stringify(p.options||[]));let grp=opts.find(x=>x.name===g),text;
-    if(!grp){opts.push({name:g,required:g==="加料"?false:$("boR").checked,choices:[{name:c,price:pr}]});text=`＋ 新增「${g}」：${c}（+${pr}）`}
+    if(!grp){opts.push({name:g,required:g==="加料"?false:$("boR").checked,multi:g==="加料",choices:[{name:c,price:pr}]});text=`＋ 新增「${g}」：${c}（+${pr}）`}
     else{
       const ch=(grp.choices=grp.choices||[]).find(x=>x.name===c);
       if(ch){if(Number(ch.price)===pr)return null;text=`「${g}」的「${c}」加價 ${ch.price} → ${pr}`;ch.price=pr}
@@ -518,8 +545,13 @@ function bPreview(){
 function bSubmit(){
   if(busy||!bPlan.length)return;
   if(!confirm(`確定要修改 ${bPlan.length} 樣商品嗎？按下確定會立刻儲存，顧客馬上看得到。`))return;
+  const n=bPlan.length;
+  if(bMode==="sold"){   // 售完只改勾選的商品，不會蓋掉整份菜單
+    const ids=bPlan.map(x=>x.p.id),out=$("bsK").value==="out";
+    closeBatch();setSoldOut(ids,out,out?`已把 ${n} 樣標成今日售完`:`已恢復 ${n} 樣販售`);return;
+  }
   const map=new Map(bPlan.map(x=>[x.p,x.n]));
-  const next=products.map(p=>map.has(p)?map.get(p):p),n=bPlan.length;
+  const next=products.map(p=>map.has(p)?map.get(p):p);
   closeBatch();saveAll(next,`已批量修改 ${n} 樣商品`);
 }
 $("batchBtn").onclick=openBatch;
@@ -534,18 +566,22 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("bb").classList.c
 
 // ---------------- 登入 ----------------
 async function login(pw){
-  adminKey=pw;$("loginBtn").disabled=true;$("loginBtn").textContent="登入中…";
+  $("loginBtn").disabled=true;$("loginBtn").textContent="登入中…";
   try{
-    await api("login");sessionStorage.setItem("mgAdminKey",adminKey);
-    const r=await api("products",{},"GET");products=normalize(r.products||[]);
+    if(pw){
+      token="";const j=await api("login",{adminKey:pw});
+      if(!j.token)throw Error("後端還是舊版，請先更新並重新部署 backend.gs");
+      token=j.token;sessionStorage.setItem("mgAdminToken",token);$("pw").value="";
+    }else await api("check");
+    const r=await api("products",{},"GET");products=normalize(r.products||[]);productsVer=r.ver;
     $("loginBox").classList.add("hidden");$("app").classList.remove("hidden");$("tools").classList.remove("hidden");
     renderChips();renderList();
-  }catch(e){adminKey="";sessionStorage.removeItem("mgAdminKey");toast("登入失敗："+e.message)}
+  }catch(e){token="";sessionStorage.removeItem("mgAdminToken");if(pw)toast("登入失敗："+e.message)}
   finally{$("loginBtn").disabled=false;$("loginBtn").textContent="登入"}
 }
 $("loginBtn").onclick=()=>{const pw=$("pw").value;if(!pw)return toast("請輸入管理員密碼");login(pw)};
 $("pw").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
 window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
-if(adminKey)login(adminKey);
+if(token)login("");
 </script>
 </body></html>

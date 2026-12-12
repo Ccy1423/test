@@ -118,13 +118,12 @@ input:focus,textarea:focus{outline:0;border-color:var(--accent)}
 #board .col.new h2{color:var(--red)}
 #board .col.making h2{color:var(--accent-d)}
 #board .col.ready h2{color:var(--green)}
-#board .empty{text-align:center;color:#aaa;padding:30px 0;font-size:14px}
 #board .order{background:#fff;border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px #0000000f;border-left:5px solid transparent}
 #board .col.new .order{border-left-color:#e05c5c}
 #board .col.making .order{border-left-color:var(--accent)}
 #board .col.ready .order{border-left-color:#3cb371}
 #board .order.fresh{animation:flash 1.2s ease 3}
-#board 50%{box-shadow:0 0 0 4px #e05c5c55}
+@keyframes flash{50%{box-shadow:0 0 0 4px #e05c5c55}}
 #board .ohead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 #board .ono{font-size:22px;font-weight:900;letter-spacing:.5px}
 #board .ono small{font-size:12px;color:#aaa;font-weight:600;letter-spacing:0;margin-left:4px}
@@ -266,7 +265,7 @@ input:focus,textarea:focus{outline:0;border-color:var(--accent)}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
-var API_URL = "https://script.google.com/macros/s/AKfycbw3OPfyZ46evovmkOuW9px5HYn00XqSGfdoLQiJxG-vHjnq3XzGUdGJDMPTHV8_zYtIsw/exec";
+var API_URL = "https://script.google.com/macros/s/AKfycbzeFyLdv9Stq2glCgWJDyizKpGkAKAT-szfie9bMj1lrNQBmsaDzQ8tzBnH88YglJPldA/exec";
 var MENU_CATEGORIES=["套餐","義大利麵","蛋包飯、燉飯","經典早餐系列","滿分堡系列","鬆餅堡系列","烤果醬系列","餅皮系列","豆皮蛋餅系列","手工捲餅系列","台式早餐系列","鐵板麵系列","鍋燒麵系列","沙拉&濃湯","單點系列","飲料"];
 var LEGACY_CATEGORY_MAP={"吐司":"經典早餐系列","漢堡":"滿分堡系列","蛋餅":"餅皮系列","飲料":"飲料","其他":"單點系列","特色系列":"單點系列","鍋燒麵":"鍋燒麵系列","早午餐精選":"套餐","主廚推薦":"蛋包飯、燉飯"};
 var SUBCATS={"經典早餐系列":["吐司","漢堡","湯種","乳酪","丹麥","可頌"],"餅皮系列":["蛋餅","河粉","蔥抓餅"]};
@@ -280,20 +279,26 @@ var toastTimer;
 function toast(s){var t=$("toast");t.textContent=s;t.style.display="block";clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.style.display="none"},3000)}
 function todayTW(){return new Date(Date.now()+8*3600000).toISOString().slice(0,10)}
 
-var FAV="⭐ 常點", sz=Number(store.get("mgPosSz")||1), held=[];
+// 暫存單存在本機，重新整理或當機重開也不會不見
+var FAV="⭐ 常點", sz=Number(store.get("mgPosSz")||1), held=(function(){try{var h=JSON.parse(store.get("mgPosHeld")||"[]");return Array.isArray(h)?h:[]}catch(e){return []}})();
+function saveHeld(){store.set("mgPosHeld",JSON.stringify(held))}
 function counts(){try{return JSON.parse(store.get("mgPosCounts")||"{}")}catch(e){return {}}}
 function bumpCounts(items){var c=counts();items.forEach(function(i){c[i.id]=(c[i.id]||0)+i.qty});store.set("mgPosCounts",JSON.stringify(c))}
 function topProducts(){
   var c=counts();
   return products.filter(function(p){return c[p.id]>0}).sort(function(a,b){return c[b.id]-c[a.id]}).slice(0,18);
 }
-var adminKey=store.get("mgPosKey"), products=[], cart=[], mode="自取", cat="", sub="全部", q="", busy=false, unpaid=[];
+store.del("mgPosKey");   // 舊版存的密碼，改用 token 後就不再保存密碼
+var token=store.get("mgPosToken"), products=[], cart=[], mode="自取", cat="", sub="全部", q="", busy=false, unpaid=[];
 
 /* ---------- 後端 ---------- */
 function api(action,data){
-  var body=JSON.stringify(Object.assign({action:action},data||{},{adminKey:adminKey}));
-  return fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:body}).then(function(r){return r.json()}).then(function(j){
-    $("net").className="";if(!j.ok)throw new Error(j.error||"雲端伺服器錯誤");return j});
+  var body=JSON.stringify(Object.assign({action:action},data||{},{token:token}));
+  // 25 秒沒回應就放棄，不要讓畫面一直卡在「送出中」
+  var ctl=window.AbortController?new AbortController():null,timer=ctl&&setTimeout(function(){ctl.abort()},25000);
+  return fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:body,signal:ctl?ctl.signal:undefined}).then(function(r){return r.json()}).then(function(j){
+    clearTimeout(timer);$("net").className="";if(!j.ok)throw new Error(j.error||"雲端伺服器錯誤");return j
+  },function(e){clearTimeout(timer);throw new Error(e&&e.name==="AbortError"?"連線逾時，請再試一次":"網路連線失敗："+((e&&e.message)||e))});
 }
 function netFail(e){$("net").className="off";throw e}
 function loadProducts(){
@@ -320,17 +325,22 @@ function soldOut(p){return p.soldOutDate===todayTW()}
 /* ---------- 登入 ---------- */
 function showLogin(msg){clearTimeout(polling);$("app").classList.add("hidden");$("login").classList.remove("hidden");$("loginErr").textContent=msg||"";setTimeout(function(){$("pw").focus()},50)}
 function doLogin(){
-  adminKey=$("pw").value;if(!adminKey)return;
+  var pw=$("pw").value;if(!pw)return;
   enableSound(true);   // 這一下點擊就順便開啟提示音
-  $("loginBtn").disabled=true;
-  api("login").then(function(){store.set("mgPosKey",adminKey);start()}).catch(function(e){adminKey="";$("loginErr").textContent=e.message||"登入失敗"}).then(function(){$("loginBtn").disabled=false});
+  $("loginBtn").disabled=true;token="";
+  api("login",{adminKey:pw}).then(function(j){
+    if(!j.token)throw new Error("後端還是舊版，請先更新並重新部署 backend.gs");
+    token=j.token;store.set("mgPosToken",token);$("pw").value="";start();
+  }).catch(function(e){token="";$("loginErr").textContent=e.message||"登入失敗"}).then(function(){$("loginBtn").disabled=false});
 }
+function authFailed(e){return /請重新登入|管理員密碼錯誤/.test((e&&e.message)||"")}
+function logoutTo(msg){store.del("mgPosToken");token="";showLogin(msg)}
 $("loginBtn").onclick=doLogin;$("pw").onkeydown=function(e){if(e.key==="Enter")doLogin()};
 function start(){
   $("login").classList.add("hidden");$("app").classList.remove("hidden");
   try{products=JSON.parse(store.get("mgPosProducts")||"[]");renderMenu()}catch(e){}
-  renderSound();loadProducts();refresh(true).then(pollLoop);
-  setInterval(loadProducts,5*60000);
+  renderSound();tryAutoSound();renderHeld();loadProducts();refresh(true).then(pollLoop);
+  if(!window._menuTimer)window._menuTimer=setInterval(loadProducts,5*60000);   // 重新登入時不要重複開計時器
 }
 
 /* ---------- 菜單 ---------- */
@@ -373,7 +383,7 @@ $("grid").onclick=function(e){
 };
 
 /* ---------- 選項視窗 ---------- */
-function isMulti(g){return g.multi===true||g.name==="加料"}
+function isMulti(g){return g.multi===true||(g.multi===undefined&&g.name==="加料")}
 var NOTE_FOOD=["不要蔥","不要美乃滋","不要辣","醬分開","切半","少油","加熱","不要餐具"], NOTE_DRINK=["微糖","半糖","無糖","不要吸管","分開裝"];
 function getNotes(){
   try{var n=JSON.parse(store.get("mgPosNotes")||"null");if(n&&Array.isArray(n.food)&&Array.isArray(n.drink))return n}catch(e){}
@@ -497,7 +507,7 @@ function resetOrder(){cart=[];$("note").value="";$("custName").value="";$("table
 function snapshot(){return {cart:cart,mode:mode,table:$("tableNo").value,name:$("custName").value,note:$("note").value}}
 function holdCurrent(){
   if(!cart.length){toast("目前沒有品項可以暫存");return}
-  held.push(snapshot());resetOrder();renderHeld();toast("已暫存，可以從上方「⏸」取回");
+  held.push(snapshot());saveHeld();resetOrder();renderHeld();toast("已暫存，可以從上方「⏸」取回");
 }
 function renderHeld(){
   $("heldBar").classList.toggle("hidden",!held.length);
@@ -510,9 +520,18 @@ $("heldBar").onclick=function(e){
   var b=e.target.closest("[data-h]");if(!b)return;
   var h=held.splice(+b.getAttribute("data-h"),1)[0];
   if(cart.length)held.push(snapshot());
-  cart=h.cart;setMode(h.mode);$("tableNo").value=h.table;$("custName").value=h.name;$("note").value=h.note;renderTableChips();renderCart();renderHeld();
+  saveHeld();
+  cart=h.cart.map(freshLine);   // 用最新的菜單價格，避免暫存期間改過價格導致送單失敗setMode(h.mode);$("tableNo").value=h.table;$("custName").value=h.name;$("note").value=h.note;renderTableChips();renderCart();renderHeld();
 };
 $("holdBtn").onclick=holdCurrent;
+function freshLine(l){
+  var p=products.filter(function(x){return String(x.id)===String(l.p.id)})[0];if(!p)return l;
+  var opts=l.opts.map(function(o){
+    var g=(p.options||[]).filter(function(g){return g.name===o.group})[0],c=g&&(g.choices||[]).filter(function(c){return c.name===o.choice})[0];
+    return c?{group:o.group,choice:o.choice,price:Number(c.price||0)}:o;
+  });
+  return Object.assign({},l,{p:p,opts:opts});
+}
 
 /* ---------- 對話框 ---------- */
 function openDlg(){payKey=null;$("dlg").removeAttribute("data-lock");$("dlg").onclick=$("dlg").oninput=$("dlg").onchange=null;$("mask").classList.remove("hidden")}
@@ -569,12 +588,14 @@ function checkout(){
   if(mode==="內用"&&!$("tableNo").value.trim()&&!confirm("內用還沒填桌號，要繼續嗎？"))return;
   var items=cart.map(function(l){return {id:l.p.id,qty:l.qty,options:l.opts.map(function(o){return {group:o.group,choice:o.choice}}),itemNote:l.note||""}});
   var total=cartTotal();
+  // 這張單的編號：網路慢、重按送出時，後端看到同一個編號就不會重複建單、重複出單
+  var rid=Date.now().toString(36)+Math.random().toString(36).slice(2,10);
   openPay({
     total:total,
     go:function(paid){
       var order={name:$("custName").value.trim()||"現場客",phone:"",pickup:mode,tableNumber:mode==="內用"?($("tableNo").value.trim()||"櫃台"):"",note:$("note").value.trim(),items:items,total:total};
       if(paid)order.paid=paid;
-      return api("newOrder",{pos:true,order:order}).catch(netFail);
+      return api("newOrder",{pos:true,order:order,requestId:rid}).catch(netFail);
     },
     done:function(res,paid){
       bumpCounts(items);renderMenu();
@@ -606,7 +627,7 @@ function showUnpaid(){
   refreshUnpaid().then(function(){
     var h='<h3>未收款訂單（'+unpaid.length+'）</h3><div class="c">'+(unpaid.length?unpaid.map(function(o){
       var items=(o.items||[]).map(function(i){return i.name+"×"+i.qty}).join("、");
-      return '<div class="uo"><div class="i"><b>#'+esc(String(o.id).slice(-4))+'　'+esc(o.pickup)+(o.tableNumber?" "+esc(o.tableNumber):"")+(o.pickupTime?"　"+esc(o.pickupTime)+" 取":"")+'</b>　'+esc(o.name||"")+'<div>'+esc(items)+'</div></div><b style="font-size:20px">'+money(o.total)+'</b><button class="primary" data-pay="'+esc(o.id)+'">收款</button></div>';
+      return '<div class="uo"><div class="i"><b>#'+esc(String(o.id).slice(-4))+'　'+esc(o.pickup)+(o.tableNumber?" "+esc(o.tableNumber):"")+(o.pickupTime?"　"+esc(dayLabel(o.pickupDate)+o.pickupTime)+" 取":"")+'</b>　'+esc(o.name||"")+'<div>'+esc(items)+'</div></div><b style="font-size:20px">'+money(o.total)+'</b><button class="primary" data-pay="'+esc(o.id)+'">收款</button></div>';
     }).join(""):'<div style="text-align:center;color:#999;padding:30px">目前沒有未收款的訂單 👍</div>')+'</div><div class="f"><button id="uc">關閉</button></div>';
     openDlg();$("dlg").className="dlg wide";$("dlg").removeAttribute("data-lock");$("dlg").innerHTML=h;
     $("uc").onclick=closeDlg;
@@ -622,8 +643,15 @@ $("reloadBtn").onclick=function(){loadProducts().then(function(){toast("菜單�
 
 
 /* ---------- 訂單板（原櫃台接單） ---------- */
-var POLL_MS=8000, orders=[], knownIds=null, lastJson="", freshIds=new Set(), prevStatus={}, busyIds=new Set(), polling=null;
+var POLL_MS=8000, ordersVer="", orders=[], knownIds=null, lastJson="", freshIds=new Set(), prevStatus={}, busyIds=new Set(), polling=null;
 var audioCtx=null, soundOn=false, soundUserOff=false, lastBeep=0, view="pos";
+// 預約單：取餐日期是今天（或沒有日期的舊單）才算今天要做的
+function isToday(o){return !o.pickupDate||o.pickupDate<=todayTW()}
+function dayLabel(d){
+  if(!d||d===todayTW())return "";
+  var t=new Date(Date.now()+8*3600000+86400000).toISOString().slice(0,10);
+  return d===t?"明天 ":d.slice(5).replace("-","/")+" ";
+}
 function setView(v){
   view=v;$("body").classList.toggle("hidden",v!=="pos");$("boardView").classList.toggle("hidden",v!=="board");
   $("tabPos").className="tab"+(v==="pos"?" on":"");$("tabBoard").className="tab"+(v==="board"?" on":"");
@@ -648,6 +676,12 @@ function beep(){
       o.connect(g);g.connect(master);o.start(t);o.stop(t+0.26);
     });
   }catch(e){}
+}
+// pos.bat 開的收銀視窗允許自動播放：一開就直接把提示音打開；一般瀏覽器做不到時，才顯示「請點一下」
+function tryAutoSound(){
+  if(soundOn||soundUserOff)return;
+  enableSound(true);
+  setTimeout(function(){if(!audioCtx||audioCtx.state!=="running"){soundOn=false;renderSound()}},400);
 }
 function enableSound(silent){
   try{
@@ -677,7 +711,7 @@ function showPopup(o){
   var items=(o.items||[]).map(function(i){return esc(i.name)+"×"+esc(i.qty)}).join("、");
   var d=document.createElement("div");d.className="pop";
   d.innerHTML='<div class="ph"><span class="dotl"></span>新訂單！</div>'+
-    '<div class="pn">#'+esc(id.slice(-4))+'<small>'+(o.pickup==="內用"?"🍽 內用"+(o.tableNumber?" 桌 "+esc(o.tableNumber):""):"🥡 自取 "+esc(o.pickupTime||""))+'　'+esc(o.name||"")+'</small></div>'+
+    '<div class="pn">#'+esc(id.slice(-4))+'<small>'+(o.pickup==="內用"?"🍽 內用"+(o.tableNumber?" 桌 "+esc(o.tableNumber):""):"🥡 自取 "+esc(dayLabel(o.pickupDate)+(o.pickupTime||"")))+'　'+esc(o.name||"")+'</small></div>'+
     '<div class="pi">'+items+'</div>'+
     '<div class="pm">'+money(o.total)+'　<span style="color:'+(o.paid?"#23845b":"#b94444")+'">'+(o.paid?"✔ 已收款":"● 尚未收款")+'</span></div>'+
     '<div class="pb"><button class="warn" data-a="start" data-id="'+esc(id)+'">開始製作</button><button data-a="view" data-id="'+esc(id)+'">查看訂單</button><button data-a="later" data-id="'+esc(id)+'">稍後</button></div>';
@@ -708,8 +742,8 @@ function ago(iso){var m=Math.floor((Date.now()-new Date(iso))/60000);return m<1?
 function pickupTag(o){
   if(o.pickup==="內用")return '<span class="tag dine">🍽 內用'+(o.tableNumber?" 桌 "+esc(o.tableNumber):"")+'</span>';
   var soon="";
-  if(/^\d{2}:\d{2}$/.test(o.pickupTime||"")){var hm=o.pickupTime.split(":").map(Number),t=new Date();t.setHours(hm[0],hm[1],0,0);if((t-Date.now())/60000<=10)soon=" soon"}
-  return '<span class="tag take'+soon+'">🥡 自取 '+esc(o.pickupTime||"")+'</span>';
+  if(/^\d{2}:\d{2}$/.test(o.pickupTime||"")&&(!o.pickupDate||o.pickupDate===todayTW())){var hm=o.pickupTime.split(":").map(Number),t=new Date();t.setHours(hm[0],hm[1],0,0);if((t-Date.now())/60000<=10)soon=" soon"}
+  return '<span class="tag take'+soon+'">🥡 自取 '+esc(dayLabel(o.pickupDate)+(o.pickupTime||""))+'</span>';
 }
 function orderCard(o){
   var f=FLOW[o.status]||{},busy=busyIds.has(String(o.id)),id=esc(o.id);
@@ -738,7 +772,10 @@ function render(){
   computeUnpaid();syncPopups();
 }
 function refresh(manual){
-  return api("orders").then(function(j){
+  // 帶上目前的版本號：訂單沒變動時後端只回 changed:false，不用重讀整張表
+  return api("orders",{since:manual?"":ordersVer}).then(function(j){
+    ordersVer=j.ver||"";
+    if(j.changed===false){$("live").classList.remove("off");$("net").className="";$("updated").textContent="已同步 "+hhmm(new Date())+"（約每 10 秒自動更新）";return}
     var list=j.orders||[],json=JSON.stringify(list),ids=new Set(list.map(function(o){return String(o.id)}));
     if(knownIds){
       var added=list.filter(function(o){return o.status==="新訂單"&&(!knownIds.has(String(o.id))||(prevStatus[String(o.id)]&&prevStatus[String(o.id)]!=="新訂單"))});
@@ -749,10 +786,10 @@ function refresh(manual){
     $("live").classList.remove("off");$("net").className="";$("updated").textContent="已同步 "+hhmm(new Date())+"（約每 10 秒自動更新）";
   }).catch(function(e){
     $("live").classList.add("off");$("net").className="off";$("updated").textContent="連線失敗，自動重試中："+e.message;
-    if(e.message==="管理員密碼錯誤"){store.del("mgPosKey");clearTimeout(polling);showLogin("密碼錯誤，請重新登入")}
+    if(authFailed(e))logoutTo("登入已過期，請重新登入");
   });
 }
-function pollLoop(){clearTimeout(polling);polling=setTimeout(function(){refresh().then(pollLoop)},POLL_MS+Math.random()*2000)}
+function pollLoop(){clearTimeout(polling);if(!token)return;polling=setTimeout(function(){refresh().then(pollLoop)},POLL_MS+Math.random()*2000)}
 $("refreshBtn").onclick=function(){refresh(true)};
 $("board").addEventListener("click",function(e){
   var r=e.target.closest("[data-reprint]");if(!r||r.disabled)return;
@@ -775,13 +812,15 @@ $("board").addEventListener("click",function(e){
 });
 // 還有「新訂單」沒人按「開始製作」時，每 1 分鐘再響一次，避免漏單
 setInterval(function(){
-  var n=orders.filter(function(o){return o.status==="新訂單"}).length;
+  var n=orders.filter(function(o){return o.status==="新訂單"&&isToday(o)}).length;   // 明天的預約單不用整晚一直響
   if(n&&soundOn&&Date.now()-lastBeep>=59000){beep();toast("⏰ 還有 "+n+" 筆新訂單還沒開始製作")}
 },5000);
 setInterval(function(){if(orders.length&&!busyIds.size)render()},60000);
 
 /* ---------- 點餐 QR Code ---------- */
-function orderUrl(){return new URL("index.html",location.href).href}
+// 從網站打開就用同一個網站的點餐頁；從電腦檔案打開（file://）時用正式網址
+var ORDER_URL="https://ccy1423.github.io/test/index.html";
+function orderUrl(){return location.protocol==="file:"?ORDER_URL:new URL("index.html",location.href).href}
 $("qrBtn").onclick=function(){
   openDlg();$("dlg").className="dlg";
   $("dlg").innerHTML='<h3>點餐 QR Code</h3><div class="c" style="text-align:center"><div style="color:#777">顧客掃描即可開啟點餐頁</div><div id="qrcode" style="display:flex;justify-content:center;margin:16px 0"></div></div><div class="f"><button id="qpr">🖨 列印</button><button id="qcl" class="primary">關閉</button></div>';
@@ -858,10 +897,10 @@ document.addEventListener("keydown",function(e){
   else if(e.key==="F9"){e.preventDefault();checkout()}
   else if(e.key==="Escape"){$("search").value="";q="";renderMenu();document.activeElement.blur()}
 });
-window.addEventListener("beforeunload",function(e){if(cart.length||held.length){e.preventDefault();e.returnValue=""}});
+window.addEventListener("beforeunload",function(e){if(cart.length){e.preventDefault();e.returnValue=""}});
 
 renderCart();
-if(adminKey)api("login").then(start).catch(function(e){if(/密碼|管理員/.test(e.message||"")){store.del("mgPosKey");adminKey="";showLogin()}else start()});else showLogin();
+if(token)api("check").then(start).catch(function(e){if(authFailed(e))logoutTo();else start()});else showLogin();
 </script>
 </body>
 </html>

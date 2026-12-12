@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>美吉樂早餐｜櫃台接單</title>
+<style>
+:root{--ink:#242424;--muted:#777;--line:#ececec;--accent:#e58b45;--accent-d:#c9702e;--bg:#f6f5f3;--green:#23845b;--red:#b94444;--blue:#2f6fb3}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Microsoft JhengHei","Noto Sans TC",sans-serif;-webkit-font-smoothing:antialiased}
+button,.btn{border:0;border-radius:12px;padding:10px 15px;background:var(--accent);color:#fff;font:inherit;font-weight:750;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;white-space:nowrap}
+button:hover{filter:brightness(.97)}button:active{transform:scale(.98)}button:disabled{opacity:.55;cursor:wait}
+.ghost{background:#f0efed;color:#333}
+input{width:100%;padding:11px 12px;border:1.5px solid #e3e1de;border-radius:11px;font:inherit}
+input:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px #e58b4522}
+.hidden{display:none!important}.muted{color:var(--muted);font-size:14px}
+
+header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10}
+.wrap{max-width:1400px;margin:auto;padding:0 18px}
+.top{display:flex;align-items:center;gap:8px;padding:12px 0}
+.brand{font-size:21px;font-weight:850;white-space:nowrap;margin-right:auto;line-height:1.15}.brand small{display:block;font-size:12px;color:var(--muted);font-weight:500}
+.tools{display:flex;gap:8px;align-items:center}
+.nav{display:flex;gap:6px;align-items:center}.nav a,.nav span,.tool{height:40px;padding:0 14px;border-radius:11px;font-weight:750;font-size:14px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1}
+.nav a{background:#f3f3f3;color:#555}.nav span{background:var(--ink);color:#fff}
+.tool{background:#f3f3f3;color:#444}
+.sound-on{background:#eaf6ef;color:var(--green)}
+.status-line{font-size:12.5px;color:#999;padding:0 0 10px;display:flex;gap:10px;align-items:center;height:38px}.status-line .small{height:28px;padding:0 10px;font-size:12.5px;margin-left:auto}
+.live{width:8px;height:8px;border-radius:50%;background:#3cb371;display:inline-block;box-shadow:0 0 0 0 #3cb37166;animation:pulse 2s infinite}
+.live.off{background:#d55;animation:none}
+@keyframes pulse{70%{box-shadow:0 0 0 7px #3cb37100}100%{box-shadow:0 0 0 0 #3cb37100}}
+
+.banner{display:flex;align-items:center;gap:12px;background:#fff4e6;border:1.5px solid #f6d3ad;color:#8a4b00;padding:12px 16px;border-radius:14px;margin:16px 0 0;font-weight:700}
+.banner button{margin-left:auto}
+
+.login{max-width:380px;margin:70px auto;background:#fff;border-radius:20px;padding:28px;box-shadow:0 10px 40px #0000000d;text-align:center}
+.login h2{margin:0 0 6px}.login input{margin:18px 0 12px;text-align:center;font-size:17px}.login button{width:100%;padding:13px}
+
+main{max-width:1400px;margin:auto;padding:0 18px 40px}
+.tabs{display:none;gap:6px;margin:14px 0 0}
+.tabs button{flex:1;background:#fff;color:#555;border:1.5px solid var(--line);padding:10px 6px}
+.tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px;align-items:start}
+.col{background:#eceae6;border-radius:18px;padding:12px;min-height:200px}
+.col h2{display:flex;align-items:center;gap:8px;font-size:16px;margin:2px 4px 12px}
+.col h2 .n{background:#fff;border-radius:99px;padding:1px 10px;font-size:14px}
+.col.new h2{color:var(--red)}.col.making h2{color:var(--accent-d)}.col.ready h2{color:var(--green)}
+.empty{text-align:center;color:#aaa;padding:30px 0;font-size:14px}
+
+.order{background:#fff;border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px #0000000f;border-left:5px solid transparent}
+.col.new .order{border-left-color:#e05c5c}.col.making .order{border-left-color:var(--accent)}.col.ready .order{border-left-color:#3cb371}
+.order.fresh{animation:flash 1.2s ease 3}
+@keyframes flash{50%{box-shadow:0 0 0 4px #e05c5c55}}
+.ohead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.ono{font-size:22px;font-weight:900;letter-spacing:.5px}.ono small{font-size:12px;color:#aaa;font-weight:600;letter-spacing:0;margin-left:4px}
+.tag{display:inline-flex;align-items:center;gap:4px;font-weight:800;font-size:15px;padding:5px 10px;border-radius:10px;white-space:nowrap}
+.tag.dine{background:#eaf1fb;color:var(--blue)}.tag.take{background:#fff1e3;color:var(--accent-d)}.tag.soon{background:#fde8e8;color:var(--red)}
+.paidline{font-size:13.5px;font-weight:800;margin-top:6px}.paidline.yes{color:#23845b}.paidline.no{color:#b94444}
+.who{font-size:13.5px;color:#666;margin:6px 0 8px;display:flex;gap:8px;flex-wrap:wrap}
+.who a{color:#666}
+.items{border-top:1px dashed #e5e2dd;border-bottom:1px dashed #e5e2dd;padding:6px 0;margin:4px 0 8px}
+.it{display:flex;justify-content:space-between;gap:8px;padding:5px 0}
+.it .nm{font-weight:800;font-size:16px}.it .q{color:var(--accent-d);margin-left:4px}
+.it .op{font-size:13px;color:#888;margin-top:1px}
+.it .nt,.onote{font-size:13.5px;color:#b3261e;font-weight:700;margin-top:2px}
+.onote{background:#fff3f2;border-radius:10px;padding:7px 10px;margin:0 0 8px}
+.it .pr{color:#999;font-size:14px;white-space:nowrap}
+.ofoot{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.total{font-size:19px;font-weight:900}
+.meta{font-size:12px;color:#aaa;margin-top:2px}
+.acts{display:flex;gap:8px;margin-top:10px}
+.acts .main{flex:1;padding:12px;font-size:16px}
+.acts .go-making{background:var(--accent)}.acts .go-ready{background:#3cb371}.acts .go-done{background:var(--ink)}
+.small{background:#f3f2f0;color:#777;font-size:13px;padding:8px 10px}
+.small.cancel:hover{background:#fdeaea;color:var(--red)}
+.printed{font-size:12px;color:var(--green);font-weight:700;display:flex;align-items:center;gap:6px}.printed.wait{color:#c9702e}
+.reprint{background:#eef6f1;color:var(--green);font-size:12px;padding:5px 9px;border-radius:9px}
+
+.backdrop{position:fixed;inset:0;background:#0007;z-index:40;display:none;align-items:center;justify-content:center;padding:16px}
+.backdrop.show{display:flex}
+.modal{background:#fff;border-radius:20px;padding:24px;width:min(380px,100%);text-align:center}
+.modal h2{margin:0 0 4px}#qrcode{display:flex;justify-content:center;margin:18px 0}
+.modal .row{display:flex;gap:8px;justify-content:center}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:#222;color:#fff;padding:12px 18px;border-radius:12px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;font-weight:600;max-width:90vw}
+#toast.show{opacity:1;transform:translateX(-50%)}
+#qrPrint{display:none}
+@media print{body.print-qr>*{display:none!important}body.print-qr #qrPrint{display:block!important;text-align:center;padding-top:40px;font-size:22px}}
+@media(max-width:860px){
+ .tabs{display:flex}.board{grid-template-columns:1fr}.col{display:none;background:none;padding:0}.col.show{display:block}.col h2{display:none}
+ .brand small{display:none}.wrap,main{padding-left:12px;padding-right:12px}.tool span{display:none}.tool{width:40px;padding:0}
+ .top{flex-wrap:wrap}.brand{min-height:40px;display:flex;align-items:center}.nav{width:100%}.nav a,.nav span{flex:1}
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+ <div class="top">
+  <div class="brand">☀️ 美吉樂 <small>櫃台接單</small></div>
+  <div class="tools">
+   <button class="tool hidden" id="soundBtn">🔕 <span>提示音關閉</span></button>
+   <button class="tool hidden" id="qrBtn">🔗 <span>點餐 QR Code</span></button>
+  </div>
+  <nav class="nav"><span>📦 櫃台接單</span><a href="products.html">🍳 商品管理</a></nav>
+ </div>
+ <div class="status-line hidden" id="statusLine"><span class="live" id="live"></span><span id="updated">連線中…</span><button class="small" id="refreshBtn">重新整理</button></div>
+</div></header>
+
+<section id="loginBox" class="login">
+ <div style="font-size:42px">🔐</div>
+ <h2>管理員登入</h2>
+ <div class="muted">登入後開始接單</div>
+ <input id="pw" type="password" placeholder="管理員密碼" autocomplete="current-password">
+ <button id="loginBtn">登入</button>
+</section>
+
+<main id="app" class="hidden">
+ <div class="banner" id="soundBanner">🔔 新訂單會「叮叮叮」提醒，請先開啟提示音<button id="soundBanBtn">開啟提示音</button></div>
+ <div class="tabs" id="tabs">
+  <button data-t="new" class="on">新訂單 <b id="tn">0</b></button>
+  <button data-t="making">製作中 <b id="tm">0</b></button>
+  <button data-t="ready">可取餐 <b id="tr">0</b></button>
+ </div>
+ <div class="board">
+  <section class="col new show" data-col="new"><h2>🔴 新訂單 <span class="n" id="cn">0</span></h2><div id="listNew"></div></section>
+  <section class="col making" data-col="making"><h2>🍳 製作中 <span class="n" id="cm">0</span></h2><div id="listMaking"></div></section>
+  <section class="col ready" data-col="ready"><h2>✅ 可取餐 <span class="n" id="cr">0</span></h2><div id="listReady"></div></section>
+ </div>
+</main>
+
+<div class="backdrop" id="qrModal"><div class="modal">
+ <h2>點餐 QR Code</h2><div class="muted">顧客掃描即可開啟點餐頁</div>
+ <div id="qrcode"></div>
+ <div class="row"><button id="qrPrintBtn">🖨 列印</button><button class="ghost" id="qrClose">關閉</button></div>
+</div></div>
+<div id="qrPrint"><div style="font-weight:900;font-size:30px;margin-bottom:8px">美吉樂早餐</div><div>掃描 QR Code 線上點餐</div><div id="qrPrintImg" style="display:flex;justify-content:center;margin:24px 0"></div></div>
+<div id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+// 和點餐頁、商品管理頁共用同一個雲端後端。
+const API_URL = "https://script.google.com/macros/s/AKfycbysWbuZrAXKOSPi3ZsNzGzT_hJtx9HeHM379fM3BK_wQdSB6Td-yHar2iFSN6bp9UnOaw/exec";
+const POLL_MS = 8000;           // 約每 8～10 秒檢查一次新訂單（加一點隨機，避免多台裝置同時打後端）
+let prevStatus={};
+const $=id=>document.getElementById(id);
+let adminKey=sessionStorage.getItem("mgAdminKey")||"", orders=[], knownIds=null, lastJson="", freshIds=new Set();
+let audioCtx=null, soundOn=false, polling=null, busyIds=new Set(), tab="new";
+const money=n=>"NT$"+Number(n||0).toLocaleString("zh-TW");
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let toastTimer;
+function toast(s){const t=$("toast");t.textContent=s;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2800)}
+
+async function api(action,data={}){
+  const res=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,...data,adminKey})});
+  const j=await res.json();if(!j.ok)throw Error(j.error||"雲端伺服器錯誤");return j;
+}
+
+// ---------------- 提示音 ----------------
+let lastBeep=0;
+function beep(){
+  if(!soundOn||!audioCtx)return;
+  lastBeep=Date.now();
+  try{
+    // 加大音量：方波（比較響亮）＋壓縮器避免破音，「叮叮叮」響兩輪
+    const comp=audioCtx.createDynamicsCompressor(),master=audioCtx.createGain();
+    comp.threshold.value=-10;comp.ratio.value=4;master.gain.value=1;
+    master.connect(comp);comp.connect(audioCtx.destination);
+    [0,0.3,0.6,1.2,1.5,1.8].forEach(d=>{
+      const o=audioCtx.createOscillator(),g=audioCtx.createGain(),t=audioCtx.currentTime+d;
+      o.type="square";o.frequency.value=988;
+      g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.9,t+0.015);
+      g.gain.setValueAtTime(0.9,t+0.17);g.gain.exponentialRampToValueAtTime(0.0001,t+0.24);
+      o.connect(g);g.connect(master);o.start(t);o.stop(t+0.26);
+    });
+  }catch(e){}
+}
+async function enableSound(){
+  try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw 0;audioCtx=audioCtx||new AC();if(audioCtx.state==="suspended")await audioCtx.resume();
+    soundOn=true;beep();toast("提示音已開啟")}catch(e){soundOn=false;toast("這個瀏覽器無法播放提示音")}
+  renderSound();
+}
+function renderSound(){
+  $("soundBtn").className="tool"+(soundOn?" sound-on":"");$("soundBtn").innerHTML=soundOn?"🔔 <span>提示音開啟</span>":"🔕 <span>提示音關閉</span>";
+  $("soundBanner").classList.toggle("hidden",soundOn);
+}
+$("soundBtn").onclick=()=>{if(soundOn){soundOn=false;renderSound();toast("提示音已關閉")}else enableSound()};
+$("soundBanBtn").onclick=enableSound;
+
+// ---------------- 訂單 ----------------
+const FLOW={"新訂單":{next:"製作中",label:"開始製作",cls:"go-making"},"製作中":{next:"可取餐",label:"可以取餐了",cls:"go-ready",back:"新訂單"},"可取餐":{next:"已完成",label:"完成取餐",cls:"go-done",back:"製作中"}};
+function hhmm(d){return d.toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit",hour12:false})}
+function ago(iso){const m=Math.floor((Date.now()-new Date(iso))/60000);return m<1?"剛剛":m<60?m+" 分鐘前":Math.floor(m/60)+" 小時前"}
+function pickupTag(o){
+  if(o.pickup==="內用")return `<span class="tag dine">🍽 內用${o.tableNumber?" 桌 "+esc(o.tableNumber):""}</span>`;
+  let soon="";
+  if(/^\d{2}:\d{2}$/.test(o.pickupTime||"")){const [h,m]=o.pickupTime.split(":").map(Number),t=new Date();t.setHours(h,m,0,0);const diff=(t-Date.now())/60000;if(diff<=10)soon=" soon"}
+  return `<span class="tag take${soon}">🥡 自取 ${esc(o.pickupTime||"")}</span>`;
+}
+function orderCard(o){
+  const f=FLOW[o.status]||{},busy=busyIds.has(String(o.id));
+  return `<article class="order${freshIds.has(String(o.id))?" fresh":""}">
+    <div class="ohead"><div class="ono">#${esc(String(o.id).slice(-4))}<small>${esc(o.id)}</small></div>${pickupTag(o)}</div>
+    <div class="paidline ${o.paid?"yes":"no"}">${o.paid?"✔ 已收款（"+esc(o.paid.m)+"）":"● 尚未收款 "+money(o.total)}</div>
+    <div class="who"><b>${esc(o.name)}</b><a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
+    <div class="items">${(o.items||[]).map(i=>`<div class="it"><div><div class="nm">${esc(i.name)}<span class="q">×${esc(i.qty)}</span></div>
+      ${i.optionText?`<div class="op">${esc(i.optionText)}</div>`:""}${i.itemNote?`<div class="nt">※ ${esc(i.itemNote)}</div>`:""}</div>
+      <div class="pr">${money(i.price*i.qty)}</div></div>`).join("")}</div>
+    ${o.note?`<div class="onote">整筆備註：${esc(o.note)}</div>`:""}
+    <div class="ofoot"><div><div class="total">${money(o.total)}</div><div class="meta">下單 ${hhmm(new Date(o.createdAt))}・${ago(o.createdAt)}</div></div>
+      ${o.printedAt?`<span class="printed">🖨 已列印<button class="reprint" data-reprint="${esc(o.id)}" ${busy?"disabled":""}>重印</button></span>`:o.status!=="新訂單"?'<span class="printed wait">🖨 等待出單…</span>':""}</div>
+    <div class="acts">
+      ${f.back?`<button class="small" data-id="${esc(o.id)}" data-s="${f.back}" ${busy?"disabled":""} title="退回上一步">↩</button>`:""}
+      ${f.next?`<button class="main ${f.cls}" data-id="${esc(o.id)}" data-s="${f.next}" ${busy?"disabled":""}>${busy?"更新中…":f.label}</button>`:""}
+      <button class="small cancel" data-id="${esc(o.id)}" data-s="已取消" ${busy?"disabled":""}>取消</button>
+    </div></article>`;
+}
+function render(){
+  // 同一欄裡，先下單的排上面（先做先出）
+  const by=s=>orders.filter(o=>o.status===s).sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
+  const cols=[["新訂單","listNew","cn","tn"],["製作中","listMaking","cm","tm"],["可取餐","listReady","cr","tr"]];
+  cols.forEach(([s,list,c,t])=>{const arr=by(s);$(list).innerHTML=arr.length?arr.map(orderCard).join(""):`<div class="empty">目前沒有</div>`;$(c).textContent=arr.length;$(t).textContent=arr.length});
+  const n=by("新訂單").length;document.title=(n?`(${n}) `:"")+"美吉樂早餐｜櫃台接單";
+}
+async function refresh(manual){
+  try{
+    const j=await api("orders"),list=j.orders||[],json=JSON.stringify(list);
+    const ids=new Set(list.map(o=>String(o.id)));
+    // 新進來的單，或是被退回「新訂單」的單，都要響
+    if(knownIds){const added=list.filter(o=>o.status==="新訂單"&&(!knownIds.has(String(o.id))||(prevStatus[String(o.id)]&&prevStatus[String(o.id)]!=="新訂單")));if(added.length){added.forEach(o=>freshIds.add(String(o.id)));beep();toast(`🔔 ${added.length} 筆新訂單`);setTimeout(()=>{added.forEach(o=>freshIds.delete(String(o.id)));},4000)}}
+    knownIds=ids;prevStatus={};list.forEach(o=>prevStatus[String(o.id)]=o.status);
+    if(json!==lastJson||manual){orders=list;lastJson=json;render()}
+    $("live").classList.remove("off");$("updated").textContent="已同步 "+hhmm(new Date())+"（約每 10 秒自動更新）";
+  }catch(e){$("live").classList.add("off");$("updated").textContent="連線失敗，自動重試中：" +e.message}
+}
+$("refreshBtn").onclick=()=>refresh(true);
+document.querySelector(".board").addEventListener("click",async e=>{
+  const r=e.target.closest("[data-reprint]");if(!r||r.disabled)return;
+  e.stopPropagation();const id=r.dataset.reprint;
+  if(!confirm(`重新列印 #${id.slice(-4)} 的明細、廚房單和貼紙？`))return;
+  busyIds.add(id);render();
+  try{await api("reprint",{id});toast(`#${id.slice(-4)} 已送出重印，列印小幫手幾秒內會出單`)}
+  catch(err){toast("重印失敗："+err.message)}
+  finally{busyIds.delete(id);await refresh(true)}
+},true);
+document.querySelector(".board").onclick=async e=>{
+  const b=e.target.closest("button[data-s]");if(!b||b.disabled)return;
+  const id=b.dataset.id,s=b.dataset.s,o=orders.find(x=>String(x.id)===id);
+  if(s==="已取消"&&!confirm(`確定取消 #${id.slice(-4)}（${o?o.name:""}）的訂單？`))return;
+  busyIds.add(id);render();
+  try{await api("updateStatus",{id,status:s});
+    toast(s==="已完成"?`#${id.slice(-4)} 已完成，移到歷史訂單`:s==="已取消"?`#${id.slice(-4)} 已取消`:`#${id.slice(-4)} → ${s}`);
+    if(o)o.status=s;
+  }catch(err){toast("更新失敗："+err.message)}
+  finally{busyIds.delete(id);await refresh(true)}
+};
+$("tabs").onclick=e=>{const b=e.target.closest("[data-t]");if(!b)return;tab=b.dataset.t;
+  document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b));
+  document.querySelectorAll("[data-col]").forEach(c=>c.classList.toggle("show",c.dataset.col===tab))};
+// 還有「新訂單」沒人按「開始製作」時，每 1 分鐘再響一次，避免漏單
+const REMIND_MS=60000;
+setInterval(()=>{
+  const n=orders.filter(o=>o.status==="新訂單").length;
+  if(n&&soundOn&&Date.now()-lastBeep>=REMIND_MS-1000){beep();toast(`⏰ 還有 ${n} 筆新訂單還沒開始製作`)}
+},5000);
+// 每分鐘更新「幾分鐘前」與快到取餐時間的紅色提醒
+setInterval(()=>{if(orders.length&&!busyIds.size)render()},60000);
+
+// ---------------- QR Code ----------------
+const orderUrl=()=>new URL("index.html",location.href).href;
+$("qrBtn").onclick=()=>{
+  $("qrcode").innerHTML="";
+  if(window.QRCode)new QRCode($("qrcode"),{text:orderUrl(),width:200,height:200});else $("qrcode").textContent="QR Code 套件載入失敗，請確認網路";
+  $("qrModal").classList.add("show");
+};
+$("qrClose").onclick=()=>$("qrModal").classList.remove("show");
+$("qrModal").onclick=e=>{if(e.target===$("qrModal"))$("qrModal").classList.remove("show")};
+$("qrPrintBtn").onclick=()=>{
+  $("qrPrintImg").innerHTML="";if(window.QRCode)new QRCode($("qrPrintImg"),{text:orderUrl(),width:320,height:320});
+  document.body.classList.add("print-qr");setTimeout(()=>{window.print();document.body.classList.remove("print-qr")},300);
+};
+
+// ---------------- 登入 ----------------
+async function login(pw){
+  adminKey=pw;$("loginBtn").disabled=true;$("loginBtn").textContent="登入中…";
+  try{
+    await api("login");sessionStorage.setItem("mgAdminKey",adminKey);
+    $("loginBox").classList.add("hidden");$("app").classList.remove("hidden");
+    ["soundBtn","qrBtn","statusLine"].forEach(id=>$(id).classList.remove("hidden"));
+    renderSound();await refresh(true);
+    clearTimeout(polling);
+    const loop=()=>{polling=setTimeout(async()=>{await refresh();loop()},POLL_MS+Math.random()*2000)};loop();
+  }catch(e){adminKey="";sessionStorage.removeItem("mgAdminKey");toast("登入失敗："+e.message)}
+  finally{$("loginBtn").disabled=false;$("loginBtn").textContent="登入"}
+}
+$("loginBtn").onclick=()=>{const pw=$("pw").value;if(!pw)return toast("請輸入管理員密碼");login(pw)};
+$("pw").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
+if(adminKey)login(adminKey);
+</script>
+</body></html>

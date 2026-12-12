@@ -221,7 +221,7 @@ input:focus,textarea:focus{outline:0;border-color:var(--accent)}
     <button id="soundBtn" class="snd">🔕 提示音</button>
     <button id="drawerBtn">錢箱</button>
     <button id="qrBtn">QR</button>
-    <button id="batchBtn">📋 批量</button>
+    <button id="batchBtn">📋 批量備註</button>
     <a href="products.html" target="_blank">商品</a>
     <button id="reloadBtn">↻ 菜單</button>
   </div>
@@ -270,7 +270,7 @@ var API_URL = "https://script.google.com/macros/s/AKfycbw3OPfyZ46evovmkOuW9px5HY
 var MENU_CATEGORIES=["套餐","義大利麵","蛋包飯、燉飯","經典早餐系列","滿分堡系列","鬆餅堡系列","烤果醬系列","餅皮系列","豆皮蛋餅系列","手工捲餅系列","台式早餐系列","鐵板麵系列","鍋燒麵系列","沙拉&濃湯","單點系列","飲料"];
 var LEGACY_CATEGORY_MAP={"吐司":"經典早餐系列","漢堡":"滿分堡系列","蛋餅":"餅皮系列","飲料":"飲料","其他":"單點系列","特色系列":"單點系列","鍋燒麵":"鍋燒麵系列","早午餐精選":"套餐","主廚推薦":"蛋包飯、燉飯"};
 var SUBCATS={"經典早餐系列":["吐司","漢堡","湯種","乳酪","丹麥","可頌"],"餅皮系列":["蛋餅","河粉","蔥抓餅"]};
-var PAY_METHODS=["現金","LINE Pay","信用卡","轉帳"];
+var PAY_METHODS=["現金"];
 
 function $(id){return document.getElementById(id)}
 function money(n){return "NT$"+Number(n||0).toLocaleString("zh-TW")}
@@ -299,7 +299,8 @@ function netFail(e){$("net").className="off";throw e}
 function loadProducts(){
   return fetch(API_URL+"?action=products").then(function(r){return r.json()}).then(function(j){
     if(!j.ok)throw new Error(j.error||"讀不到菜單");
-    products=normalize(j.products||[]);store.set("mgPosProducts",JSON.stringify(products));$("net").className="";renderMenu();
+    products=normalize(j.products||[]);store.set("mgPosProducts",JSON.stringify(products));
+    if(j.notes&&Array.isArray(j.notes.food)&&Array.isArray(j.notes.drink))store.set("mgPosNotes",JSON.stringify(j.notes));$("net").className="";renderMenu();
   }).catch(function(e){
     $("net").className="off";
     if(!products.length){try{products=JSON.parse(store.get("mgPosProducts")||"[]");renderMenu()}catch(x){}}
@@ -378,7 +379,10 @@ function getNotes(){
   try{var n=JSON.parse(store.get("mgPosNotes")||"null");if(n&&Array.isArray(n.food)&&Array.isArray(n.drink))return n}catch(e){}
   return {food:NOTE_FOOD.slice(),drink:NOTE_DRINK.slice()};
 }
-function saveNotes(n){store.set("mgPosNotes",JSON.stringify(n))}
+function saveNotes(n){
+  store.set("mgPosNotes",JSON.stringify(n));
+  api("saveNotes",{notes:n}).catch(function(e){toast("備註已存在本機，但雲端同步失敗："+(e.message||e))});
+}
 function openOptions(p,edit){
   var noteEdit=false,nkey=p.category==="飲料"?"drink":"food";
   var groups=p.options||[],qty=edit?edit.l.qty:1;
@@ -521,7 +525,7 @@ function openPay(ctx){
   var method="現金",recv="";
   function draw(){
     var total=ctx.total,r=Number(recv||0),ok=method!=="現金"||r>=total;
-    var h='<h3>結帳</h3><div class="c"><div class="big">'+money(total)+'</div><div class="pm">'+PAY_METHODS.map(function(m){return '<button data-m="'+m+'" class="'+(m===method?"on":"")+'">'+m+'</button>'}).join("")+'</div>';
+    var h='<h3>結帳</h3><div class="c"><div class="big">'+money(total)+'</div><div class="pm">'+(PAY_METHODS.length>1?PAY_METHODS.map(function(m){return '<button data-m="'+m+'" class="'+(m===method?"on":"")+'">'+m+'</button>'}).join(""):"")+'</div>';
     if(method==="現金"){
       h+='<div class="cash"><div><div class="disp"><span>收到</span><b>'+(recv?money(r):"—")+'</b></div>'+
         '<div class="quick"><button data-r="'+total+'">剛好</button><button data-r="100">100</button><button data-r="200">200</button><button data-r="500">500</button><button data-r="1000">1000</button><button data-r="clr">清除</button></div></div>'+
@@ -790,121 +794,53 @@ $("qrBtn").onclick=function(){
 };
 
 
-/* ---------- 批量修改一個系列 ---------- */
-var btScope=[],btMode="price",btPlan=[],btBusy=false;
-function btOptNames(){
-  var g=[],c=[];
-  btScope.forEach(function(p){(p.options||[]).forEach(function(x){if(g.indexOf(x.name)<0)g.push(x.name);(x.choices||[]).forEach(function(y){if(c.indexOf(y.name)<0)c.push(y.name)})})});
-  return {g:g,c:c};
-}
+/* ---------- 批量新增／刪除 POS 備註按鈕（只存在收銀端，不影響顧客點餐） ---------- */
+var nbWork=null,nbKey="food";
 function openBatch(){
-  var qs=q.trim();
-  if(!qs&&cat===FAV){toast("請先點一個系列（例如「餅皮系列」），再按批量");return}
-  btScope=visible();if(!btScope.length){toast("這裡沒有商品");return}
-  btMode="price";btBusy=false;
-  var title=qs?"搜尋「"+qs+"」":cat;
+  var n=getNotes();nbWork={food:n.food.slice(),drink:n.drink.slice()};nbKey="food";
   openDlg();$("dlg").className="dlg wide";$("dlg").setAttribute("data-lock","1");
-  $("dlg").innerHTML='<h3>📋 批量修改：'+esc(title)+'</h3><div class="c">'+
-    '<div style="color:#777;font-size:15px">要修改哪些商品（'+btScope.length+' 樣，不想改的取消勾選）　<a href="#" id="btAll" style="color:var(--green)">全選</a>／<a href="#" id="btNone" style="color:var(--green)">全不選</a></div>'+
-    '<div class="bscope">'+btScope.map(function(p){return '<label><input type="checkbox" data-bid="'+esc(p.id)+'" checked>'+esc(p.name)+'</label>'}).join("")+'</div>'+
-    '<div class="bmodes" id="btModes"><button data-m="price" class="on">💰 調整價格</button><button data-m="addopt">➕ 新增選項</button><button data-m="rmopt">➖ 移除選項</button><button data-m="sold">⛔ 今日售完</button><button data-m="move">📁 搬系列</button></div>'+
-    '<div id="btForm"></div><div style="font-weight:800;margin:6px 0">預覽（還沒有儲存）</div><div class="bprev" id="btPrev"></div></div>'+
-    '<div class="f"><div id="btSum" style="flex:1;align-self:center;color:#777;font-size:15px"></div><button id="btCancel" style="flex:none;min-width:110px">取消</button><button id="btApply" class="primary" style="flex:none;min-width:170px">套用並儲存</button></div>';
-  $("dlg").onclick=btClick;$("dlg").oninput=btPreview;$("dlg").onchange=btPreview;
-  drawBtForm();btPreview();
+  $("dlg").innerHTML='<h3>📋 批量備註按鈕</h3><div class="c">'+
+    '<div style="color:#777;font-size:15px;margin-bottom:8px">只改收銀端的備註按鈕，顧客線上點餐不受影響。</div>'+
+    '<div class="bmodes" id="nbTabs"><button data-k="food" class="on">🍞 餐點備註</button><button data-k="drink">🥤 飲料備註</button></div>'+
+    '<div id="nbBody"></div></div>'+
+    '<div class="f"><div id="nbSum" style="flex:1;align-self:center;color:#777;font-size:15px"></div><button id="btCancel" style="flex:none;min-width:110px">取消</button><button id="btApply" class="primary" style="flex:none;min-width:170px">完成並儲存</button></div>';
+  $("dlg").onclick=nbClick;drawNb();
 }
-function chipsHtml(arr,target){return arr.length?'<div class="bq">'+arr.map(function(x){return '<button data-fill="'+target+'" data-v="'+esc(x)+'">'+esc(x)+'</button>'}).join("")+'</div>':""}
-function drawBtForm(){
-  var nm=btOptNames(),h="";
-  if(btMode==="price")h='<div class="brow"><select id="bpK"><option value="add">全部加價</option><option value="sub">全部降價</option><option value="set">全部改成固定價格</option><option value="pct">依百分比調整</option></select><input id="bpV" type="number" min="0" step="1" value="5" style="width:100px"><span id="bpU" style="color:#777">元</span></div>'+
-    '<div class="bq">'+[5,10,15,20,30].map(function(n){return '<button data-fill="bpV" data-v="'+n+'">'+n+'</button>'}).join("")+'</div>';
-  else if(btMode==="addopt")h='<div class="brow"><label>選項群組</label><input id="boG" placeholder="例如：加料" value="加料" style="width:120px"><label>選項</label><input id="boC" placeholder="例如：加起司" style="width:140px"><label>加價</label><input id="boP" type="number" step="1" value="10" style="width:90px"></div>'+
-    chipsHtml(nm.g,"boG")+'<div class="brow"><label style="font-weight:600"><input type="checkbox" id="boR" style="width:22px;height:22px"> 新建的群組設為必選（「加料」固定可複選）</label></div>'+
-    '<div style="color:#888;font-size:14px;margin-bottom:8px">已有同名群組就加進去；已有同名選項就只更新加價。</div>';
-  else if(btMode==="rmopt")h='<div class="brow"><label>選項群組</label><input id="boG" placeholder="例如：加料" style="width:120px"><label>選項（留空＝整組移除）</label><input id="boC" placeholder="例如：加起司" style="width:140px"></div>'+chipsHtml(nm.g,"boG")+chipsHtml(nm.c,"boC");
-  else if(btMode==="sold")h='<div class="brow"><select id="bsK"><option value="out">全部標成「今日售完」</option><option value="in">全部恢復販售</option></select></div><div style="color:#888;font-size:14px">今日售完只算當天，明天自動恢復。</div>';
-  else h='<div class="brow"><label>搬到</label><select id="bmC">'+MENU_CATEGORIES.map(function(c){return '<option>'+esc(c)+'</option>'}).join("")+'</select></div>';
-  $("btForm").innerHTML=h;
-  Array.prototype.forEach.call(document.querySelectorAll("#btModes button"),function(b){b.className=b.getAttribute("data-m")===btMode?"on":""});
-  var k=$("bpK");if(k)k.onchange=function(){$("bpU").textContent=k.value==="pct"?"%":"元"};
+function drawNb(){
+  var arr=nbWork[nbKey];
+  $("nbBody").innerHTML=
+    '<div style="color:#777;font-size:15px">目前的按鈕（勾選要刪除的）　<a href="#" id="nbAll" style="color:var(--green)">全選</a>／<a href="#" id="nbNone" style="color:var(--green)">全不選</a></div>'+
+    '<div class="bscope">'+(arr.length?arr.map(function(x,i){return '<label><input type="checkbox" data-ni="'+i+'">'+esc(x)+'</label>'}).join(""):'<span style="color:#999">（目前沒有按鈕）</span>')+'</div>'+
+    '<div class="brow"><button id="nbDel" style="min-height:48px">🗑 刪除勾選的</button><button id="nbReset" style="min-height:48px">↺ 還原預設</button></div>'+
+    '<div style="font-weight:800;margin:10px 0 4px">批量新增（一行一個，或用逗號分開）</div>'+
+    '<textarea id="nbAdd" rows="4" placeholder="例如：\n不要蔥\n切半\n加辣" style="width:100%;font-size:18px;padding:8px;border:2px solid #e6e3de;border-radius:10px;box-sizing:border-box"></textarea>'+
+    '<div class="brow" style="margin-top:6px"><button id="nbAddBtn" class="primary" style="min-height:48px">➕ 新增這些</button></div>';
+  $("nbSum").textContent="共 "+arr.length+" 個，按「完成並儲存」才會生效";
 }
-function btApplyOne(p,all){
-  var out=Object.assign({},p);
-  if(btMode==="price"){
-    var k=$("bpK").value,v=Number($("bpV").value);if(!isFinite(v)||v<0)throw new Error("請輸入數字");
-    var base=Number(p.price),np=k==="add"?base+v:k==="sub"?base-v:k==="set"?v:Math.round(base*(1+v/100));
-    if(Math.floor(np)!==np||np<1)return {warn:"調整後價格不正確，已跳過"};
-    if(np===base)return null;
-    out.price=np;return {n:out,text:money(base)+" → "+money(np)};
-  }
-  if(btMode==="addopt"){
-    var g=$("boG").value.trim(),c=$("boC").value.trim(),pr=Number($("boP").value||0);
-    if(!g||!c)throw new Error("請填選項群組和選項名稱");if(!isFinite(pr))throw new Error("加價請填數字");
-    var opts=JSON.parse(JSON.stringify(p.options||[])),grp=opts.filter(function(x){return x.name===g})[0],text;
-    if(!grp){opts.push({name:g,required:g==="加料"?false:$("boR").checked,choices:[{name:c,price:pr}]});text="＋ 新增「"+g+"」："+c+"（+"+pr+"）"}
-    else{
-      grp.choices=grp.choices||[];var ch=grp.choices.filter(function(x){return x.name===c})[0];
-      if(ch){if(Number(ch.price)===pr)return null;text="「"+g+"」的「"+c+"」加價 "+ch.price+" → "+pr;ch.price=pr}
-      else{grp.choices.push({name:c,price:pr});text="＋「"+g+"」加入："+c+"（+"+pr+"）"}
-    }
-    out.options=opts;return {n:out,text:text};
-  }
-  if(btMode==="rmopt"){
-    var g2=$("boG").value.trim(),c2=$("boC").value.trim();if(!g2)throw new Error("請填要移除的選項群組");
-    var o2=JSON.parse(JSON.stringify(p.options||[])),gr=o2.filter(function(x){return x.name===g2})[0];if(!gr)return null;
-    if(!c2){out.options=o2.filter(function(x){return x.name!==g2});return {n:out,text:"－ 移除整組「"+g2+"」"}}
-    var before=(gr.choices||[]).length;gr.choices=(gr.choices||[]).filter(function(x){return x.name!==c2});if(gr.choices.length===before)return null;
-    var empty=!gr.choices.length;if(empty)o2=o2.filter(function(x){return x!==gr});
-    out.options=o2;return {n:out,text:"－「"+g2+"」移除："+c2+(empty?"（這組沒選項了，整組一併移除）":"")};
-  }
-  if(btMode==="sold"){
-    var want=$("bsK").value==="out"?todayTW():"";
-    if((p.soldOutDate||"")===want||(!want&&!soldOut(p)))return null;
-    out.soldOutDate=want;return {n:out,text:want?"→ 今日售完":"→ 恢復販售"};
-  }
-  var to=$("bmC").value;if(p.category===to)return null;
-  if(all.some(function(x){return x.id!==p.id&&x.name===p.name&&x.category===to}))return {warn:"「"+to+"」已經有同名商品，已跳過"};
-  out.category=to;return {n:out,text:p.category+" → "+to};
-}
-function btChecked(){var ids={};Array.prototype.forEach.call(document.querySelectorAll("[data-bid]"),function(c){if(c.checked)ids[c.getAttribute("data-bid")]=1});return ids}
-function btCompute(src){
-  var ids=btChecked(),plan=[],warns=[];
-  src.filter(function(p){return ids[String(p.id)]}).forEach(function(p){
-    var r=btApplyOne(p,src);if(!r)return;if(r.warn)warns.push(p.name+"："+r.warn);else plan.push({p:p,n:r.n,text:r.text});
-  });
-  return {plan:plan,warns:warns,count:Object.keys(ids).length};
-}
-function btPreview(){
-  if(!$("btPrev"))return;
-  var err="",r={plan:[],warns:[],count:0};
-  try{r=btCompute(products)}catch(e){err=e.message}
-  btPlan=err?[]:r.plan;
-  $("btPrev").innerHTML=err?'<div class="w">'+esc(err)+'</div>':
-    (r.plan.length?r.plan.map(function(x){return '<div><b>'+esc(x.p.name)+'</b>　<span class="n">'+esc(x.text)+'</span></div>'}).join(""):'<div class="n">沒有商品會被修改</div>')+r.warns.map(function(w){return '<div class="w">⚠ '+esc(w)+'</div>'}).join("");
-  $("btSum").textContent=err?"":"已勾選 "+r.count+" 樣，會修改 "+r.plan.length+" 樣";
-  $("btApply").disabled=!btPlan.length;
-}
-function btClick(e){
+function nbClick(e){
   var t=e.target;
   if(t.id==="btCancel"){closeDlg();return}
-  if(t.id==="btApply"){btSubmit();return}
-  if(t.id==="btAll"||t.id==="btNone"){e.preventDefault();Array.prototype.forEach.call(document.querySelectorAll("[data-bid]"),function(c){c.checked=t.id==="btAll"});btPreview();return}
-  var m=t.closest("#btModes [data-m]");if(m){btMode=m.getAttribute("data-m");drawBtForm();btPreview();return}
-  var f=t.closest("[data-fill]");if(f){$(f.getAttribute("data-fill")).value=f.getAttribute("data-v");btPreview()}
-}
-function btSubmit(){
-  if(btBusy||!btPlan.length)return;
-  if(!confirm("確定要修改 "+btPlan.length+" 樣商品嗎？按下確定會立刻儲存，顧客馬上看得到。"))return;
-  btBusy=true;$("btApply").disabled=true;$("btApply").textContent="儲存中…";
-  // 先重新抓一次最新菜單再改，避免蓋掉別台裝置剛改的內容或照片
-  fetch(API_URL+"?action=products").then(function(r){return r.json()}).then(function(j){
-    if(!j.ok)throw new Error(j.error||"讀不到最新菜單");
-    var fresh=normalize(j.products||[]),r=btCompute(fresh);
-    if(!r.plan.length)throw new Error("最新菜單上沒有需要修改的商品，已取消");
-    var map={};r.plan.forEach(function(x){map[String(x.p.id)]=x.n});
-    var next=fresh.map(function(p){return map[String(p.id)]||p});
-    return api("saveProducts",{products:next}).then(function(){products=next;renderMenu();closeDlg();toast("已批量修改 "+r.plan.length+" 樣商品")});
-  }).catch(function(e){btBusy=false;if($("btApply")){$("btApply").disabled=false;$("btApply").textContent="套用並儲存"}toast("儲存失敗："+(e.message||e))});
+  if(t.id==="btApply"){
+    if(t.disabled)return;t.disabled=true;t.textContent="儲存中…";
+    var n={food:nbWork.food.slice(),drink:nbWork.drink.slice()};
+    store.set("mgPosNotes",JSON.stringify(n));
+    api("saveNotes",{notes:n}).then(function(){closeDlg();toast("備註按鈕已儲存")}).catch(function(err){closeDlg();toast("備註已存在本機，但雲端同步失敗："+(err.message||err))});
+    return;
+  }
+  var tb=t.getAttribute&&t.getAttribute("data-k");
+  if(tb){nbKey=tb;Array.prototype.forEach.call(document.querySelectorAll("#nbTabs button"),function(b){b.className=b.getAttribute("data-k")===tb?"on":""});drawNb();return}
+  if(t.id==="nbAll"||t.id==="nbNone"){e.preventDefault();Array.prototype.forEach.call(document.querySelectorAll("[data-ni]"),function(c){c.checked=t.id==="nbAll"});return}
+  if(t.id==="nbDel"){
+    var del={};Array.prototype.forEach.call(document.querySelectorAll("[data-ni]"),function(c){if(c.checked)del[c.getAttribute("data-ni")]=1});
+    var keep=nbWork[nbKey].filter(function(x,i){return !del[i]});
+    if(keep.length===nbWork[nbKey].length){toast("請先勾選要刪除的備註");return}
+    nbWork[nbKey]=keep;drawNb();return}
+  if(t.id==="nbReset"){if(confirm("還原成預設的備註按鈕？")){nbWork[nbKey]=(nbKey==="drink"?NOTE_DRINK:NOTE_FOOD).slice();drawNb()}return}
+  if(t.id==="nbAddBtn"){
+    var parts=($("nbAdd").value||"").split(/[\n,，、]+/),added=0;
+    parts.forEach(function(x){x=x.trim().slice(0,20);if(x&&nbWork[nbKey].indexOf(x)<0){nbWork[nbKey].push(x);added++}});
+    if(!added){toast("沒有可新增的（空白或已經有了）");return}
+    drawNb();toast("新增 "+added+" 個");return}
 }
 $("batchBtn").onclick=openBatch;
 

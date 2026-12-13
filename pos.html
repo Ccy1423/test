@@ -221,8 +221,9 @@ input:focus,textarea:focus{outline:0;border-color:var(--accent)}
     <button id="drawerBtn">錢箱</button>
     <button id="qrBtn">QR</button>
     <button id="batchBtn">📋 批量備註</button>
-    <a href="products.html">商品</a>
+    <a href="products.html" id="prodLink">商品</a>
     <button id="reloadBtn">↻ 菜單</button>
+    <button id="exitBtn" title="關閉收銀／登出">⏻</button>
   </div>
   <div id="soundBanner" class="hidden">🔔 請點一下這裡開啟提示音，有新訂單才會「叮叮叮」提醒</div>
   <div id="body">
@@ -641,6 +642,28 @@ $("unpaidBtn").onclick=showUnpaid;
 $("drawerBtn").onclick=function(){api("openDrawer").then(function(){toast("已通知開錢箱")}).catch(function(e){toast(e.message||"失敗")})};
 $("reloadBtn").onclick=function(){loadProducts().then(function(){toast("菜單已更新")})};
 
+/* ---------- 關閉／登出（觸控螢幕沒有鍵盤滑鼠也能操作） ---------- */
+var closing=false;
+// 用 replace 切換頁面，不留上一頁紀錄：這樣收銀視窗才允許被按鈕關閉
+$("prodLink").onclick=function(e){e.preventDefault();location.replace("products.html")};
+$("exitBtn").onclick=function(){
+  openDlg();$("dlg").className="dlg";
+  $("dlg").innerHTML='<h3>關閉收銀</h3><div class="c" style="color:#555;line-height:1.7">'+
+    (cart.length?'<div style="color:var(--red);font-weight:800;margin-bottom:6px">⚠ 目前這張單還沒送出（'+cart.length+' 項），關閉後會清掉。可以先按「暫存」。</div>':'')+
+    '<b>關閉視窗</b>：下次用 pos.bat 打開不用重新登入。<br><b>登出</b>：這台電腦要重新輸入密碼才能用（交班或電腦借別人用時）。</div>'+
+    '<div class="f"><button id="exCancel">取消</button><button id="exLogout" class="danger">登出</button><button id="exClose" class="primary">關閉視窗</button></div>';
+  $("exCancel").onclick=closeDlg;
+  $("exClose").onclick=function(){
+    closing=true;window.close();
+    // 瀏覽器不允許關閉時（例如不是用 pos.bat 開的），改成提示
+    setTimeout(function(){closing=false;closeDlg();toast("這個視窗無法自動關閉，請用瀏覽器右上角的 ✕ 關閉")},400);
+  };
+  $("exLogout").onclick=function(){
+    var b=this;b.disabled=true;b.textContent="登出中…";
+    api("logout").catch(function(){}).then(function(){closeDlg();cart=[];renderCart();logoutTo("已登出")});
+  };
+};
+
 
 /* ---------- 訂單板（原櫃台接單） ---------- */
 var POLL_MS=8000, ordersVer="", orders=[], knownIds=null, lastJson="", freshIds=new Set(), prevStatus={}, busyIds=new Set(), polling=null;
@@ -897,7 +920,7 @@ document.addEventListener("keydown",function(e){
   else if(e.key==="F9"){e.preventDefault();checkout()}
   else if(e.key==="Escape"){$("search").value="";q="";renderMenu();document.activeElement.blur()}
 });
-window.addEventListener("beforeunload",function(e){if(cart.length){e.preventDefault();e.returnValue=""}});
+window.addEventListener("beforeunload",function(e){if(cart.length&&!closing){e.preventDefault();e.returnValue=""}});
 
 renderCart();
 if(token)api("check").then(start).catch(function(e){if(authFailed(e))logoutTo();else start()});else showLogin();

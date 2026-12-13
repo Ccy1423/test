@@ -684,20 +684,22 @@ function setView(v){
 $("tabPos").onclick=function(){setView("pos")};$("tabBoard").onclick=function(){setView("board")};
 
 // 提示音：點一下畫面任何地方就會自動開啟（瀏覽器規定要有人點過才能發聲）
+// 提示音：柔和的「叮—咚」兩次（正弦波，像門鈴，不刺耳）
+var VOLS=[0,0.12,0.3,0.6], VOL_NAMES=["關","小","中","大"];
+var vol=Number(store.get("mgPosVol"))||2;   // 預設「中」，按提示音按鈕切換 小→中→大→關
+function tone(t,f,g){
+  var o=audioCtx.createOscillator(),a=audioCtx.createGain();
+  o.type="sine";o.frequency.value=f;
+  a.gain.setValueAtTime(0.0001,t);a.gain.exponentialRampToValueAtTime(g,t+0.02);   // 輕輕起音
+  a.gain.exponentialRampToValueAtTime(0.0001,t+0.9);                               // 像鈴聲慢慢消失
+  o.connect(a);a.connect(audioCtx.destination);o.start(t);o.stop(t+0.95);
+}
 function beep(){
   if(!soundOn||!audioCtx)return;
   lastBeep=Date.now();
   try{
-    var comp=audioCtx.createDynamicsCompressor(),master=audioCtx.createGain();
-    comp.threshold.value=-10;comp.ratio.value=4;master.gain.value=1;
-    master.connect(comp);comp.connect(audioCtx.destination);
-    [0,0.3,0.6,1.2,1.5,1.8].forEach(function(d){
-      var o=audioCtx.createOscillator(),g=audioCtx.createGain(),t=audioCtx.currentTime+d;
-      o.type="square";o.frequency.value=988;
-      g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.9,t+0.015);
-      g.gain.setValueAtTime(0.9,t+0.17);g.gain.exponentialRampToValueAtTime(0.0001,t+0.24);
-      o.connect(g);g.connect(master);o.start(t);o.stop(t+0.26);
-    });
+    var t=audioCtx.currentTime,g=VOLS[vol]||0.3;
+    [[0,784],[0.4,587],[1.3,784],[1.7,587]].forEach(function(x){tone(t+x[0],x[1],g)});   // 叮(G5)咚(D5)×2
   }catch(e){}
 }
 // pos.bat 開的收銀視窗允許自動播放：一開就直接把提示音打開；一般瀏覽器做不到時，才顯示「請點一下」
@@ -717,10 +719,16 @@ function enableSound(silent){
   renderSound();
 }
 function renderSound(){
-  $("soundBtn").className="snd"+(soundOn?" ok":"");$("soundBtn").textContent=soundOn?"🔔 提示音":"🔕 提示音";
+  $("soundBtn").className="snd"+(soundOn?" ok":"");$("soundBtn").textContent=soundOn?"🔔 音量 "+VOL_NAMES[vol]:"🔕 提示音";
   $("soundBanner").classList.toggle("hidden",soundOn||soundUserOff||$("app").classList.contains("hidden"));
 }
-$("soundBtn").onclick=function(e){e.stopPropagation();if(soundOn){soundOn=false;soundUserOff=true;renderSound();toast("提示音已關閉")}else enableSound()};
+// 每按一次：小 → 中 → 大 → 關 → 小…，切換時會播一次讓你聽音量
+$("soundBtn").onclick=function(e){
+  e.stopPropagation();
+  if(!soundOn){vol=1;store.set("mgPosVol","1");enableSound();return}
+  if(vol<3){vol++;store.set("mgPosVol",String(vol));renderSound();beep();toast("提示音音量："+VOL_NAMES[vol]);return}
+  soundOn=false;soundUserOff=true;renderSound();toast("提示音已關閉");
+};
 $("soundBanner").onclick=function(e){e.stopPropagation();enableSound()};
 document.addEventListener("click",function(){
   if(audioCtx&&soundOn&&audioCtx.state==="suspended"){try{audioCtx.resume()}catch(e){}}
